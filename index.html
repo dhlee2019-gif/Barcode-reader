@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SCANLOG — 바코드 스캐너</title>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Noto+Sans+KR:wght@300;400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0d0f12;
+    --surface: #161a20;
+    --surface2: #1e242e;
+    --border: #2a3040;
+    --accent: #00e5a0;
+    --accent2: #0099ff;
+    --danger: #ff4444;
+    --text: #e8edf5;
+    --text-dim: #6b7a90;
+    --mono: 'IBM Plex Mono', monospace;
+    --sans: 'Noto Sans KR', sans-serif;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+  }
+
+  /* ── HEADER ── */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 28px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    flex-shrink: 0;
+  }
+  .logo { display: flex; align-items: center; gap: 12px; }
+  .logo-icon {
+    width: 34px; height: 34px;
+    background: var(--accent);
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .logo-text { font-family: var(--mono); font-size: 16px; font-weight: 600; }
+  .logo-text span { color: var(--accent); }
+  .header-stats { display: flex; gap: 20px; font-family: var(--mono); font-size: 12px; color: var(--text-dim); }
+  .stat-val { color: var(--accent); font-weight: 600; margin-left: 5px; }
+
+  /* ── LAYOUT ── */
+  main {
+    display: grid;
+    grid-template-columns: 360px 1fr;
+    flex: 1;
+    overflow: hidden;
+    height: calc(100vh - 67px);
+  }
+
+  /* ── LEFT PANEL ── */
+  .left-panel {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+  .panel-section {
+    padding: 18px 20px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .section-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 2px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    margin-bottom: 12px;
+  }
+
+  /* ── CAMERA VIEW ── */
+  #reader {
+    width: 100%;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #000;
+    border: 1px solid var(--border);
+    min-height: 200px;
+  }
+  /* override html5-qrcode default styles */
+  #reader video { border-radius: 10px; }
+  #reader__scan_region { border-radius: 10px; overflow: hidden; }
+  #reader__dashboard { display: none !important; } /* hide built-in UI */
+
+  .scanner-placeholder {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    color: var(--text-dim);
+    font-size: 13px;
+    padding: 36px 20px;
+    text-align: center;
+    border: 1px dashed var(--border);
+    border-radius: 10px;
+    min-height: 200px;
+  }
+  .scanner-placeholder svg { opacity: 0.25; }
+
+  .scan-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--mono);
+    font-size: 11px;
+    margin-top: 10px;
+    color: var(--text-dim);
+  }
+  .status-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--text-dim);
+    transition: background 0.3s;
+  }
+  .status-dot.active {
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
+    animation: blink 1.4s ease-in-out infinite;
+  }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+  /* ── BUTTONS ── */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    padding: 10px 16px; border-radius: 8px;
+    font-family: var(--sans); font-size: 13px; font-weight: 500;
+    cursor: pointer; border: none; transition: all .15s;
+  }
+  .btn-primary {
+    background: var(--accent); color: #000; font-weight: 700;
+    width: 100%; padding: 13px; font-size: 14px; margin-top: 12px;
+  }
+  .btn-primary:hover { background: #00ffb3; }
+  .btn-primary.scanning { background: var(--danger); color: #fff; }
+  .btn-row { display: flex; gap: 8px; }
+  .btn-sm {
+    background: var(--surface2); color: var(--text);
+    border: 1px solid var(--border); padding: 9px 14px; font-size: 13px;
+  }
+  .btn-sm:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* ── INPUTS ── */
+  .input-field {
+    background: var(--bg); border: 1px solid var(--border);
+    border-radius: 8px; color: var(--text);
+    font-family: var(--mono); font-size: 13px;
+    padding: 10px 12px; outline: none; transition: border-color .15s;
+    width: 100%;
+  }
+  .input-field:focus { border-color: var(--accent); }
+  .input-field::placeholder { color: var(--text-dim); }
+  textarea.input-field { resize: none; height: 70px; font-family: var(--sans); font-size: 13px; line-height: 1.5; }
+  .manual-row { display: flex; gap: 8px; }
+  .manual-row .input-field { flex: 1; }
+  .manual-row .btn { flex-shrink: 0; }
+
+  /* ── LAST SCAN BOX ── */
+  .last-scan-box {
+    background: var(--bg); border: 1px solid var(--border);
+    border-radius: 8px; padding: 12px 14px;
+    font-family: var(--mono); font-size: 13px;
+    min-height: 44px; display: flex; align-items: center; gap: 10px;
+    color: var(--text-dim); word-break: break-all;
+    transition: border-color .3s, color .3s;
+  }
+  .last-scan-box.has-data { color: var(--accent); border-color: rgba(0,229,160,.4); }
+  .last-dot {
+    width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0;
+    background: var(--accent); box-shadow: 0 0 8px var(--accent);
+    animation: blink 1.5s ease-in-out infinite;
+  }
+
+  /* ── RIGHT PANEL ── */
+  .right-panel { display: flex; flex-direction: column; overflow: hidden; background: var(--bg); }
+
+  .table-toolbar {
+    padding: 14px 22px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    background: var(--surface); flex-shrink: 0;
+    flex-wrap: wrap; gap: 10px;
+  }
+  .toolbar-left { display: flex; align-items: center; gap: 12px; }
+  .table-title { font-family: var(--mono); font-size: 14px; font-weight: 600; }
+  .row-count {
+    font-family: var(--mono); font-size: 11px; color: var(--text-dim);
+    background: var(--surface2); padding: 3px 10px;
+    border-radius: 20px; border: 1px solid var(--border);
+  }
+  .toolbar-right { display: flex; gap: 8px; flex-wrap: wrap; }
+  .export-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 7px 13px; border-radius: 7px;
+    font-family: var(--sans); font-size: 12px; font-weight: 500;
+    cursor: pointer; border: 1px solid var(--border);
+    background: var(--surface2); color: var(--text); transition: all .15s;
+  }
+  .export-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .export-btn.danger { border-color: var(--danger); color: var(--danger); background: transparent; }
+  .export-btn.danger:hover { background: rgba(255,68,68,.08); }
+
+  /* ── TABLE ── */
+  .table-wrapper { flex: 1; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  thead { position: sticky; top: 0; z-index: 10; background: var(--surface); }
+  th {
+    padding: 11px 18px; text-align: left;
+    font-family: var(--mono); font-size: 10px;
+    letter-spacing: 1.5px; text-transform: uppercase;
+    color: var(--text-dim); border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  th:first-child { width: 52px; }
+  th:nth-child(2) { width: 200px; }
+  th:nth-child(4) { width: 155px; }
+  th:last-child  { width: 56px; }
+  tbody tr { border-bottom: 1px solid var(--border); transition: background .1s; }
+  tbody tr:hover { background: var(--surface2); }
+  tbody tr.new-row { animation: rowIn .5s ease forwards; }
+  @keyframes rowIn { from { background: rgba(0,229,160,.12); } to { background: transparent; } }
+  td { padding: 11px 18px; vertical-align: middle; }
+  td:first-child { font-family: var(--mono); font-size: 11px; color: var(--text-dim); }
+  .barcode-cell { font-family: var(--mono); font-size: 13px; color: var(--accent); font-weight: 600; }
+  .remark-cell { color: var(--text); max-width: 280px; }
+  .time-cell { font-family: var(--mono); font-size: 11px; color: var(--text-dim); white-space: nowrap; }
+  .del-btn {
+    width: 28px; height: 28px; background: transparent;
+    border: 1px solid transparent; border-radius: 6px;
+    color: var(--text-dim); cursor: pointer;
+    display: flex; align-items: center; justify-content: center; transition: all .15s;
+  }
+  .del-btn:hover { border-color: var(--danger); color: var(--danger); background: rgba(255,68,68,.08); }
+
+  /* ── EMPTY STATE ── */
+  .empty-state {
+    display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 12px;
+    height: 100%; color: var(--text-dim); font-size: 13px;
+    padding: 60px; text-align: center;
+  }
+  .empty-state svg { opacity: .12; }
+  .empty-title { font-size: 15px; color: var(--text); font-weight: 500; opacity: .5; }
+
+  /* ── TOAST ── */
+  .toast {
+    position: fixed; bottom: 24px; right: 24px;
+    background: var(--surface); border: 1px solid var(--accent);
+    color: var(--text); padding: 11px 18px;
+    border-radius: 10px; font-size: 13px;
+    display: flex; align-items: center; gap: 9px;
+    box-shadow: 0 8px 32px rgba(0,0,0,.5);
+    transform: translateY(80px); opacity: 0;
+    transition: all .35s cubic-bezier(.34,1.56,.64,1);
+    z-index: 999;
+  }
+  .toast.show { transform: translateY(0); opacity: 1; }
+  .toast-icon { color: var(--accent); }
+
+  /* ── FLASH ── */
+  .camera-flash {
+    position: fixed; inset: 0;
+    background: rgba(0,229,160,.08);
+    pointer-events: none; opacity: 0;
+    transition: opacity .1s; z-index: 998;
+  }
+  .camera-flash.show { opacity: 1; }
+
+  /* ── RESPONSIVE ── */
+  @media (max-width: 720px) {
+    main { grid-template-columns: 1fr; height: auto; }
+    .right-panel { height: 50vh; }
+  }
+
+  ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<!-- FLASH -->
+<div class="camera-flash" id="cameraFlash"></div>
+
+<!-- HEADER -->
+<header>
+  <div class="logo">
+    <div class="logo-icon">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.5">
+        <rect x="2" y="6" width="2" height="12"/><rect x="6" y="6" width="1" height="12"/>
+        <rect x="9" y="6" width="3" height="12"/><rect x="14" y="6" width="1" height="12"/>
+        <rect x="17" y="6" width="2" height="12"/>
+      </svg>
+    </div>
+    <span class="logo-text">SCAN<span>LOG</span></span>
+  </div>
+  <div class="header-stats">
+    <span>총 스캔<span class="stat-val" id="totalCount">0</span></span>
+    <span>오늘<span class="stat-val" id="todayCount">0</span></span>
+  </div>
+</header>
+
+<main>
+  <!-- LEFT -->
+  <div class="left-panel">
+
+    <!-- CAMERA -->
+    <div class="panel-section">
+      <div class="section-label">카메라 스캔</div>
+      <div id="cameraArea">
+        <div class="scanner-placeholder" id="scannerPlaceholder">
+          <svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2">
+            <rect x="2" y="6" width="2" height="12"/><rect x="6" y="6" width="1" height="12"/>
+            <rect x="9" y="6" width="3" height="12"/><rect x="14" y="6" width="1" height="12"/>
+            <rect x="17" y="6" width="2" height="12"/><rect x="21" y="6" width="1" height="12"/>
+          </svg>
+          <span>스캔 시작을 눌러 카메라를 켜세요</span>
+          <span style="font-size:11px; color: var(--text-dim);">HTTPS 환경 또는 localhost 필요</span>
+        </div>
+        <div id="reader" style="display:none;"></div>
+      </div>
+      <div class="scan-status">
+        <div class="status-dot" id="statusDot"></div>
+        <span id="statusText">대기 중</span>
+      </div>
+      <button class="btn btn-primary" id="scanBtn" onclick="toggleCamera()">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M3 9V6a1 1 0 0 1 1-1h3M3 15v3a1 1 0 0 0 1 1h3M21 9V6a1 1 0 0 0-1-1h-3M21 15v3a1 1 0 0 1-1 1h-3"/>
+        </svg>
+        스캔 시작
+      </button>
+    </div>
+
+    <!-- REMARK — shown prominently before manual -->
+    <div class="panel-section">
+      <div class="section-label">특이사항 (다음 스캔에 적용)</div>
+      <textarea id="remarkInput" class="input-field" placeholder="스캔 전 특이사항 미리 입력 → 스캔 시 자동 저장 후 초기화"></textarea>
+    </div>
+
+    <!-- MANUAL INPUT -->
+    <div class="panel-section">
+      <div class="section-label">수동 입력</div>
+      <div class="manual-row">
+        <input type="text" id="manualInput" class="input-field"
+               placeholder="바코드 직접 입력 후 Enter"
+               onkeydown="if(event.key==='Enter') addManual()">
+        <button class="btn btn-sm" onclick="addManual()">추가</button>
+      </div>
+    </div>
+
+    <!-- LAST SCAN -->
+    <div class="panel-section" style="border-bottom:none;">
+      <div class="section-label">마지막 스캔</div>
+      <div class="last-scan-box" id="lastScanBox">
+        <span style="color:var(--text-dim)">—</span>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- RIGHT -->
+  <div class="right-panel">
+    <div class="table-toolbar">
+      <div class="toolbar-left">
+        <span class="table-title">스캔 데이터</span>
+        <span class="row-count" id="rowCount">0 건</span>
+      </div>
+      <div class="toolbar-right">
+        <button class="export-btn" onclick="exportCSV()">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          CSV
+        </button>
+        <button class="export-btn" onclick="exportTSV()">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+          </svg>
+          TSV
+        </button>
+        <button class="export-btn" onclick="exportJSON()">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>
+          </svg>
+          JSON
+        </button>
+        <button class="export-btn danger" onclick="clearAll()">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="3 6 5 6 21 6"/>
+            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+          </svg>
+          전체 삭제
+        </button>
+      </div>
+    </div>
+
+    <div class="table-wrapper" id="tableWrapper">
+      <div class="empty-state" id="emptyState">
+        <svg width="80" height="80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1">
+          <rect x="2" y="6" width="2" height="12"/><rect x="6" y="6" width="1" height="12"/>
+          <rect x="9" y="6" width="3" height="12"/><rect x="14" y="6" width="1" height="12"/>
+          <rect x="17" y="6" width="2" height="12"/>
+        </svg>
+        <div class="empty-title">스캔된 데이터가 없습니다</div>
+        <span>카메라 스캔 또는 수동 입력으로 시작하세요</span>
+      </div>
+      <table id="dataTable" style="display:none;">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>바코드</th>
+            <th>특이사항</th>
+            <th>스캔 시각</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+
+<div class="toast" id="toast">
+  <span class="toast-icon">✓</span>
+  <span id="toastMsg"></span>
+</div>
+
+<script>
+// ── STATE ──────────────────────────────────────
+let scanData = [];
+try { scanData = JSON.parse(localStorage.getItem('scanlog_v2') || '[]'); } catch(e) {}
+
+let html5Qr = null;
+let isScanning = false;
+let lastCode = '';
+let lastCodeTime = 0;
+let toastTimer = null;
+
+// ── BOOT ──────────────────────────────────────
+renderTable();
+updateStats();
+
+// ── CAMERA ────────────────────────────────────
+async function toggleCamera() {
+  isScanning ? stopCamera() : startCamera();
+}
+
+async function startCamera() {
+  const readerEl = document.getElementById('reader');
+  const placeholder = document.getElementById('scannerPlaceholder');
+  const btn = document.getElementById('scanBtn');
+
+  placeholder.style.display = 'none';
+  readerEl.style.display = 'block';
+
+  html5Qr = new Html5Qrcode('reader');
+
+  const config = {
+    fps: 15,
+    qrbox: { width: 220, height: 120 },
+    supportedScanTypes: [
+      Html5QrcodeScanType.SCAN_TYPE_CAMERA
+    ],
+    formatsToSupport: [
+      Html5QrcodeSupportedFormats.QR_CODE,
+      Html5QrcodeSupportedFormats.EAN_13,
+      Html5QrcodeSupportedFormats.EAN_8,
+      Html5QrcodeSupportedFormats.CODE_128,
+      Html5QrcodeSupportedFormats.CODE_39,
+      Html5QrcodeSupportedFormats.CODE_93,
+      Html5QrcodeSupportedFormats.UPC_A,
+      Html5QrcodeSupportedFormats.UPC_E,
+      Html5QrcodeSupportedFormats.ITF,
+      Html5QrcodeSupportedFormats.DATA_MATRIX,
+    ]
+  };
+
+  try {
+    // prefer rear camera
+    const devices = await Html5Qrcode.getCameras();
+    let cameraId = devices[0]?.id;
+    const rear = devices.find(d => /back|rear|environment/i.test(d.label));
+    if (rear) cameraId = rear.id;
+
+    await html5Qr.start(
+      cameraId || { facingMode: 'environment' },
+      config,
+      onCodeDetected,
+      () => {} // ignore scan errors
+    );
+
+    isScanning = true;
+    btn.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg> 스캔 중지`;
+    btn.classList.add('scanning');
+    document.getElementById('statusDot').classList.add('active');
+    document.getElementById('statusText').textContent = '스캔 중...';
+
+  } catch (err) {
+    readerEl.style.display = 'none';
+    placeholder.style.display = 'flex';
+    placeholder.innerHTML = `
+      <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="var(--danger)" stroke-width="1.5">
+        <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><circle cx="12" cy="16" r="1" fill="var(--danger)"/>
+      </svg>
+      <span style="color:var(--danger); font-weight:600;">카메라 접근 실패</span>
+      <span style="font-size:12px;">${err.message || '권한을 허용하거나 HTTPS 환경에서 실행하세요'}</span>
+      <span style="font-size:11px; color:var(--text-dim);">수동 입력으로 계속할 수 있습니다</span>`;
+    showToast('카메라 오류: ' + (err.message || '권한 없음'));
+  }
+}
+
+async function stopCamera() {
+  if (html5Qr) {
+    try { await html5Qr.stop(); } catch(e) {}
+    html5Qr = null;
+  }
+  isScanning = false;
+  document.getElementById('reader').style.display = 'none';
+  document.getElementById('scannerPlaceholder').style.display = 'flex';
+  document.getElementById('scannerPlaceholder').innerHTML = `
+    <svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2">
+      <rect x="2" y="6" width="2" height="12"/><rect x="6" y="6" width="1" height="12"/>
+      <rect x="9" y="6" width="3" height="12"/><rect x="14" y="6" width="1" height="12"/>
+      <rect x="17" y="6" width="2" height="12"/><rect x="21" y="6" width="1" height="12"/>
+    </svg>
+    <span>스캔 시작을 눌러 카메라를 켜세요</span>
+    <span style="font-size:11px; color: var(--text-dim);">HTTPS 환경 또는 localhost 필요</span>`;
+  const btn = document.getElementById('scanBtn');
+  btn.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="3"/><path d="M3 9V6a1 1 0 0 1 1-1h3M3 15v3a1 1 0 0 0 1 1h3M21 9V6a1 1 0 0 0-1-1h-3M21 15v3a1 1 0 0 1-1 1h-3"/></svg> 스캔 시작`;
+  btn.classList.remove('scanning');
+  document.getElementById('statusDot').classList.remove('active');
+  document.getElementById('statusText').textContent = '대기 중';
+}
+
+function onCodeDetected(code) {
+  const now = Date.now();
+  if (code === lastCode && now - lastCodeTime < 2500) return;
+  lastCode = code;
+  lastCodeTime = now;
+
+  // flash feedback
+  const flash = document.getElementById('cameraFlash');
+  flash.classList.add('show');
+  setTimeout(() => flash.classList.remove('show'), 250);
+
+  if (navigator.vibrate) navigator.vibrate(80);
+  addEntry(code);
+}
+
+// ── MANUAL ────────────────────────────────────
+function addManual() {
+  const inp = document.getElementById('manualInput');
+  const code = inp.value.trim();
+  if (!code) { inp.focus(); return; }
+  addEntry(code);
+  inp.value = '';
+  inp.focus();
+}
+
+// ── ENTRY ─────────────────────────────────────
+function addEntry(code) {
+  const remark = document.getElementById('remarkInput').value.trim();
+  const entry = { id: Date.now(), barcode: code, remark, time: new Date().toISOString() };
+  scanData.push(entry);
+  persist();
+  appendRow(entry, true);
+  updateLastScan(code);
+  updateStats();
+  document.getElementById('remarkInput').value = '';
+  showToast('저장: ' + code);
+}
+
+// ── TABLE ─────────────────────────────────────
+function renderTable() {
+  const tbody = document.getElementById('tableBody');
+  tbody.innerHTML = '';
+  const empty = scanData.length === 0;
+  document.getElementById('emptyState').style.display = empty ? 'flex' : 'none';
+  document.getElementById('dataTable').style.display = empty ? 'none' : 'table';
+  if (!empty) scanData.forEach(e => appendRow(e, false));
+  updateRowCount();
+}
+
+function appendRow(entry, animate) {
+  document.getElementById('emptyState').style.display = 'none';
+  document.getElementById('dataTable').style.display = 'table';
+
+  const tbody = document.getElementById('tableBody');
+  const n = tbody.rows.length + 1;
+  const tr = document.createElement('tr');
+  if (animate) tr.classList.add('new-row');
+
+  const d = new Date(entry.time);
+  const timeStr = d.toLocaleDateString('ko-KR',{month:'2-digit',day:'2-digit'}) + ' ' +
+                  d.toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+
+  tr.dataset.id = entry.id;
+  tr.innerHTML = `
+    <td>${n}</td>
+    <td class="barcode-cell">${esc(entry.barcode)}</td>
+    <td class="remark-cell">${entry.remark ? esc(entry.remark) : '<span style="color:var(--text-dim)">—</span>'}</td>
+    <td class="time-cell">${timeStr}</td>
+    <td><button class="del-btn" onclick="deleteEntry(${entry.id})" title="삭제">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+      </svg>
+    </button></td>`;
+  tbody.appendChild(tr);
+
+  updateRowCount();
+  const wrap = document.getElementById('tableWrapper');
+  wrap.scrollTop = wrap.scrollHeight;
+}
+
+function deleteEntry(id) {
+  scanData = scanData.filter(e => e.id !== id);
+  persist();
+  renderTable();
+  updateStats();
+  showToast('항목 삭제됨');
+}
+
+function clearAll() {
+  if (!scanData.length) return;
+  if (!confirm(`${scanData.length}건의 데이터를 모두 삭제하시겠습니까?`)) return;
+  scanData = [];
+  persist();
+  renderTable();
+  updateStats();
+  updateLastScan(null);
+  showToast('전체 삭제 완료');
+}
+
+function updateRowCount() {
+  document.getElementById('rowCount').textContent = scanData.length + ' 건';
+}
+
+function updateLastScan(code) {
+  const box = document.getElementById('lastScanBox');
+  if (!code) {
+    box.className = 'last-scan-box';
+    box.innerHTML = '<span style="color:var(--text-dim)">—</span>';
+  } else {
+    box.className = 'last-scan-box has-data';
+    box.innerHTML = `<div class="last-dot"></div><span>${esc(code)}</span>`;
+  }
+}
+
+function updateStats() {
+  document.getElementById('totalCount').textContent = scanData.length;
+  const today = new Date().toDateString();
+  document.getElementById('todayCount').textContent =
+    scanData.filter(e => new Date(e.time).toDateString() === today).length;
+}
+
+// ── EXPORT ────────────────────────────────────
+function exportCSV() {
+  if (!scanData.length) { showToast('내보낼 데이터 없음'); return; }
+  const hdr = '번호,바코드,특이사항,스캔시각\n';
+  const rows = scanData.map((e,i) =>
+    `${i+1},"${q(e.barcode)}","${q(e.remark)}","${new Date(e.time).toLocaleString('ko-KR')}"`
+  ).join('\n');
+  dl('\uFEFF'+hdr+rows, 'scanlog_'+ds()+'.csv', 'text/csv;charset=utf-8;');
+  showToast('CSV 다운로드 완료');
+}
+
+function exportTSV() {
+  if (!scanData.length) { showToast('내보낼 데이터 없음'); return; }
+  const hdr = '번호\t바코드\t특이사항\t스캔시각\n';
+  const rows = scanData.map((e,i) =>
+    `${i+1}\t${e.barcode}\t${e.remark}\t${new Date(e.time).toLocaleString('ko-KR')}`
+  ).join('\n');
+  dl('\uFEFF'+hdr+rows, 'scanlog_'+ds()+'.tsv', 'text/tab-separated-values;charset=utf-8;');
+  showToast('TSV 다운로드 완료');
+}
+
+function exportJSON() {
+  if (!scanData.length) { showToast('내보낼 데이터 없음'); return; }
+  const out = scanData.map((e,i) => ({
+    no: i+1, barcode: e.barcode, remark: e.remark,
+    time: new Date(e.time).toLocaleString('ko-KR')
+  }));
+  dl(JSON.stringify(out, null, 2), 'scanlog_'+ds()+'.json', 'application/json;charset=utf-8;');
+  showToast('JSON 다운로드 완료');
+}
+
+function dl(content, name, type) {
+  const blob = new Blob([content], { type });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// ── UTILS ─────────────────────────────────────
+function persist() { localStorage.setItem('scanlog_v2', JSON.stringify(scanData)); }
+function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function q(s) { return String(s||'').replace(/"/g,'""'); }
+function ds() { return new Date().toISOString().slice(0,10).replace(/-/g,''); }
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  document.getElementById('toastMsg').textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+}
+</script>
+</body>
+</html>
